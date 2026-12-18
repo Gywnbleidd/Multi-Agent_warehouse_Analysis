@@ -27,7 +27,7 @@ async def ingest_rag_data(payload: RAGIngestRequest):
 async def get_rag_status():
     """Check LlamaIndex vector store indexing status."""
     try:
-        return await rag_service.get_status()
+        return await rag_service.get_vector_store_status()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Failed to retrieve RAG status: {e!s}")
 

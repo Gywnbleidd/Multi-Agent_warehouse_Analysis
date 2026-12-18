@@ -1,4 +1,5 @@
 import contextlib
+import re
 import uuid
 from typing import Any
 
@@ -22,27 +23,38 @@ def sync_list_tables() -> list[str]:
         cur.execute("SHOW TABLES")
         return [row[1] for row in cur.fetchall()]
 
+def validate_table_name(table_name: str) -> str:
+    """Ensures table_name only contains safe SQL identifiers."""
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", table_name):
+        raise ValueError(f"Invalid table name: {table_name}")
+    return table_name.upper()  # Snowflake table names are case-insensitive and usually uppercase
+
 def sync_get_table_metadata(table_name: str) -> dict[str, Any]:
 
     """Synchronously fetches metadata for a specific table."""
+    safe_table = validate_table_name(table_name)
+
     with contextlib.closing(create_sync_connection()) as connection, connection.cursor() as cur:
-        cur.execute(f"DESCRIBE TABLE {table_name}")
+        cur.execute("DESCRIBE TABLE IDENTIFIER(%s)", [safe_table])
         columns = [{"name": row[0], "type": row[1]} for row in cur.fetchall()]
         
-        cur.execute(f"SELECT COUNT(*) FROM {table_name}")
+        cur.execute("SELECT COUNT(*) FROM IDENTIFIER(%s)", [safe_table])
         row = cur.fetchone()
         row_count = row[0] if row else 0
         
-        return {"table_name": table_name, "row_count": row_count, "columns": columns}
+        return {"table_name": safe_table, "row_count": row_count, "columns": columns}
 
 def _sync_preview_table(table_name: str, limit: int) -> dict[str, Any]:
+
+    safe_table = validate_table_name(table_name)
+
     with contextlib.closing(create_sync_connection()) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {table_name} LIMIT {limit}")
+        cur.execute("SELECT * FROM IDENTIFIER(%s) LIMIT %s", (safe_table, limit))
         columns = [col[0].lower() for col in cur.description]
         rows = [dict(zip(columns, row)) for row in cur.fetchall()]
 
         return {
-            "table_name": table_name.upper(),
+            "table_name": safe_table,
             "limit": limit,
             "rows": rows,
         }
