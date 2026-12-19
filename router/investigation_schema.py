@@ -15,3 +15,4 @@ class InvestigationResponse(BaseModel):
     sql_result:str|None=None
     rag_context: str|None=None
     final_answer:str
+    created_at: str | None = None

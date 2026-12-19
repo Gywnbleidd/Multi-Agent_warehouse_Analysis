@@ -7,6 +7,9 @@
 *.sln
 *.swp
 .geminiignore
+.md
+documentation/
+
 # === Python / Environment / Packages ===
 .venv/
 venv/

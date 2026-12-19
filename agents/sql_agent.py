@@ -17,12 +17,13 @@ You are an expert Snowflake SQL developer. The database is ECOMMERCE_DATA and us
 3. CUSTOMERS_OLIST (customer_unique_id, customer_zip_code_prefix, customer_city, customer_state, customer_id_record_count, is_repeated_customer_id)
 4. PRODUCTS_TRANSLATED_OLIST (product_id, product_category_name_en, product_name_length, product_description_length, product_photos_qty, product_weight_g, product_length_cm, product_height_cm, product_width_cm, has_invalid_numeric_attribute)
 5. SELLER_DETAILS_OLIST (seller_id, seller_zip_code_prefix, seller_city, seller_state)
-6. ORDER_REVIEWS_TRANSLATED_OLIST (review_id, order_id, review_score, review_comment_title, review_comment_message, review_creation_date, review_answer_timestamp, is_message_missing, is_title_missing, review_comment_title_en, review_comment_message_en)
+6. ORDER_REVIEWS_TRANSLATED_OLIST (review_id, order_id, review_score, review_creation_date, review_answer_timestamp, is_message_missing, is_title_missing)
 7. ORDER_PAYMENTS_OLIST (order_id, payment_sequential, payment_type, payment_installments, payment_value, is_zero_value_payment, is_zero_installment, is_undefined_payment_type)
 8. GEOLOCATION_OLIST (geolocation_zip_code_prefix, geolocation_city, geolocation_state)
 
 Write a valid, read-only Snowflake SQL query to answer the user question using these exact table and column names. Return ONLY the raw SQL query with no markdown blocks or extra commentary. Always include a LIMIT clause (max 100 rows).
 When using GROUP BY, always ORDER BY an aggregated column or its alias (e.g. ORDER BY avg_review_score DESC), never an unaggregated column."""
+
 BLOCKED_SQL_KEYWORDS = {
     "INSERT",
     "UPDATE",
@@ -35,6 +36,10 @@ BLOCKED_SQL_KEYWORDS = {
     "COPY",
     "GRANT",
     "REVOKE",
+    "REVIEW_COMMENT_MESSAGE",
+    "REVIEW_COMMENT_MESSAGE_EN",
+    "REVIEW_COMMENT_TITLE",
+    "REVIEW_COMMENT_TITLE_EN", 
 }
 
 def _validate_read_only_sql(query: str) -> None:
@@ -51,22 +56,37 @@ def _validate_read_only_sql(query: str) -> None:
     for keyword in BLOCKED_SQL_KEYWORDS:
         if re.search(rf"\b{keyword}\b", upper):
             raise ValueError(f"Blocked SQL keyword detected: {keyword}")
+
+MAX_ROWS = 20
+MAX_RESULT_CHARS = 4000
+
+
     
 def _sync_execute_sql(query: str) -> str:
     _validate_read_only_sql(query)
 
+    safe_query = query.strip().rstrip(";")
+    if not re.search(r"\bLIMIT\b", safe_query, re.IGNORECASE):
+        safe_query = f"{safe_query} LIMIT 100"
+
     with contextlib.closing(create_sync_connection()) as connection, connection.cursor() as cur:
-        cur.execute(query)
+        cur.execute(safe_query)
         if not cur.description:
             return "Query executed successfully, but no rows to display."
         columns = [col[0].lower() for col in cur.description]
-        rows = cur.fetchall()
-        if not rows:
-            return "No rows returned."
-        result_lines = [", ".join(columns)]
-        for row in rows[:20]:
-            result_lines.append(", ".join(str(val) for val in row))
-        return "\n".join(result_lines)
+        rows = cur.fetchmany(MAX_ROWS)
+    if not rows:
+        return "No rows returned."
+    
+    result_lines = [", ".join(columns)]
+    for row in rows:
+        result_lines.append(", ".join(str(val)[:200] for val in row))
+
+    result = "\n".join(result_lines)
+
+    if len(result) > MAX_RESULT_CHARS:
+        return result[:MAX_RESULT_CHARS] + "\n... (truncated)"
+    return result
     
 async def sql_agent_node(state: InvestigationState) -> dict[str, Any]:
     """Generates and exectutes a SQL query"""
